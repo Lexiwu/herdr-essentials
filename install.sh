@@ -83,13 +83,26 @@ for old in k-profiles k-mods; do
   if [ -L "$H/mods/$old" ] || [ -d "$H/mods/$old" ]; then rm -rf "$H/mods/$old"; echo "mod: $old 已併進 k-settings,移除舊的"; fi
 done
 K=$H/layouts/k-main.json
+# Herdr 新版(0.1.21 實測)的預設 main 換成 sheet 版面(sheet-side / sheet-tabs / sheet-pane),裡面沒有 tabs / spaces 可換。
+# 內建的 tabs / spaces / agents / pane / workspace-* 還在,k-* clone 照常能用,所以改拿這個 repo 的 vscode-layout/layouts/k-main.json 當底。
+TPL=$HERE/vscode-layout/layouts/k-main.json
 if [ -e "$K" ]; then
   echo "layout: k-main.json 已存在,不重做;只補上新版的換法"
+  if ! grep -q '"k-tabs"' "$K" && grep -q '"mod": *"sheet-' "$K"; then
+    echo "layout: 現有的 k-main.json 是 sheet 版面(沒有 k-tabs / k-spaces);要換成 k-* 版面就先刪掉它再重跑 ./install.sh" >&2
+  fi
 else
-  sed -E 's/"mod": *"tabs"/"mod": "k-tabs"/; s/"mod": *"spaces"/"mod": "k-spaces"/' "$H/layouts/main.json" > "$K"
+  if grep -qE '"mod": *"tabs"' "$H/layouts/main.json" && grep -qE '"mod": *"spaces"' "$H/layouts/main.json"; then
+    sed -E 's/"mod": *"tabs"/"mod": "k-tabs"/; s/"mod": *"spaces"/"mod": "k-spaces"/' "$H/layouts/main.json" > "$K"
+    echo "layout: k-main.json(從你的 main.json 換)"
+  elif grep -q '"mod": *"sheet-' "$H/layouts/main.json"; then
+    cp "$TPL" "$K"
+    echo "layout: main.json 是新版 sheet 版面,k-main.json 改用 vscode-layout/layouts/k-main.json"
+  else
+    echo "layout: main.json 裡找不到 tabs / spaces block,也不是 sheet 版面,k-main.json 沒做,請手動檢查" >&2; exit 1
+  fi
   grep -q '"k-tabs"' "$K" && grep -q '"k-spaces"' "$K" \
-    || { echo "layout: main.json 裡找不到 tabs / spaces block,k-main.json 可能沒換到,請手動檢查" >&2; exit 1; }
-  echo "layout: k-main.json"
+    || { rm -f "$K"; echo "layout: k-main.json 沒換到 k-tabs / k-spaces,已刪掉,請手動檢查" >&2; exit 1; }
 fi
 # k-chrome(Settings 開 k-settings,裡面有 Profiles、Mods 頁):換掉 workspace-chrome,底部維持兩列的 69px;
 # 舊版裝過的(97px 三列、125px 四列)縮回 69px。重跑不會重複換。
