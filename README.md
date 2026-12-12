@@ -52,6 +52,7 @@ herdr-app do layout.switch --name k-main      # 換過去;回原樣:--name main(
 - 手動在 App home 建連結時用 `./install.sh`,別直接 `ln -s`:Git Bash 預設的 `ln -s` 會默默變成複製,App 就一直跑舊版。
 - **複製模式**:`./install.sh --copy`;之後有改動要重跑才會更新。Windows 沒開 symlink 權限(開發人員模式)時,`./install.sh` 會自己偵測到並改用複製模式,印一行提示。
 - `k-main.json` 是從本機的 `main.json` 產生的,放在 App home,不在 repo;已存在就不重做,只補新版的換法(目前是 `workspace-chrome` → `k-chrome`、`agents` → `k-agents`、`files` → `k-files`、`pane` → `k-pane`、`workspace-status` → `k-status`(右邊再切一塊 `k-attach`),Profiles / Mods 收在 Settings 裡,底部維持 69px;舊版加高過的 97px / 125px 會縮回);要整份重做先刪掉。
+- 新版 Herdr(0.1.21 實測)的預設 `main` 是 sheet 版面(`sheet-side` / `sheet-tabs` / `sheet-pane`),沒有 `tabs` / `spaces` 可換:`./install.sh` 會改拿 `vscode-layout/layouts/k-main.json` 當 k-main 的底(內建的 `tabs`、`spaces` 等還在,k-* clone 照常能用)。已經有一份 sheet 版的 `k-main.json`(例如手動從 `main.json` 複製的)會提醒你先刪掉再重跑。
 - App 會在每個 mod 目錄自動寫入 `gpui-kit.d.ts`、`jsconfig.json`,已在 `.gitignore`。
 
 herdr-app 本身沒有同步 mod 的功能,每台機器都要 clone + `./install.sh` 一次。
