@@ -2,6 +2,7 @@
 const waiting = new Map();
 let terminal = null;
 export const setTerminal = (t) => { terminal = t; };
+export const currentTerminal = () => terminal;
 
 export function ask(op, args = {}, timeout = 130000) {
   const id = Math.random().toString(36).slice(2, 10);

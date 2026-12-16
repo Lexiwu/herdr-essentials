@@ -1,0 +1,1 @@
+import{a as r,c as e}from"./3TG7NCKB.js";import"./GRO4GX46.js";import"./W3FKOMG3.js";import"./XVZHZO4F.js";var i=import.meta.url?new URL(import.meta.url):void 0;typeof window>"u"&&typeof self<"u"&&(self.onmessage=async a=>{if(a.data.command===r.Subset){let t=await e(a.data.arrayBuffer,a.data.codePoints);self.postMessage(t,{transfer:[t]})}});export{i as WorkerUrl};

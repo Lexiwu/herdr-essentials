@@ -123,6 +123,28 @@ test("script: asks a copy of the terminal's session; without one, or when that f
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+test("script: d2 draws from stdin; not installed is said as such", { skip: process.platform === "win32" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-compose-test-"));
+  try {
+    const d2 = path.join(home, "d2"), env = { HOME: home, PATH: `${home}:/usr/bin:/bin` };
+    if (!["/usr/bin/d2", "/bin/d2"].some(fs.existsSync)) assert.deepEqual(job({ op: "d2", code: "a" }, env), { missing: true });
+    fs.writeFileSync(d2, "#!/bin/sh\nprintf '<svg>%s</svg>' \"$(cat)\"\n", { mode: 0o755 });
+    assert.deepEqual(job({ op: "d2", code: "a -> b: 查" }, env), { svg: "<svg>a -> b: 查</svg>" });
+    fs.writeFileSync(d2, "#!/bin/sh\necho 'line 1: oops' >&2; exit 1\n", { mode: 0o755 });
+    assert.match(job({ op: "d2", code: "a" }, env).error, /oops/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("diagrams: the parts the page loads are there, and so is every part they load", () => {
+  const dir = new URL("../k-compose/mods/k-compose/diagrams/", import.meta.url);
+  for (const f of ["mermaid.js", "excalidraw.js", "gui.js", "gui.css"]) { assert.ok(fs.existsSync(new URL(f, dir)), f); }
+  for (const f of fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".js"))) {
+    const at = new URL(f.replaceAll("\\", "/"), dir);
+    for (const [, name] of fs.readFileSync(at, "utf8").matchAll(/(?:from|import\(?)\s*"(\.{1,2}\/[^"]+\.js)"/g)) assert.ok(fs.existsSync(new URL(name, at)), `${f} → ${name}`);
+  }
+  assert.ok(!fs.readdirSync(dir, { recursive: true }).some((f) => /Xiaolai/.test(f)));
+});
+
 test("script: files of the folder, folders first; headings of a file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "k-compose-test-"));
   try {

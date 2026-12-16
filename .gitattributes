@@ -1,0 +1,3 @@
+# k-compose 打包出來的檔:不轉換行、不算進語言統計
+k-compose/mods/k-compose/diagrams/** -text linguist-generated
+k-compose/mods/k-compose/page.js linguist-generated

@@ -74,6 +74,7 @@ k-float --version
 | 欄位 | 預設 | 說明 |
 |---|---|---|
 | `html` | `""` | 整頁的 HTML(可以有 `<style>`、`<script>`)。改了會重新載入頁面 |
+| `files` | 沒有 | 這台機器上的一個資料夾(絕對路徑)。頁面用 `float.files` 這個網址載入裡面的檔,見「頁面自己的檔案」。隨時可以改,不會重新載入頁面。輔助程式 0.5.0 起 |
 | `data` | `null` | 給頁面的資料,任何 JSON。改了**不會**重新載入頁面,頁面用 `float.onData` 收 |
 | `title` | `"k-float"` | 標題列文字 |
 | `x`, `y` | 系統決定 | 視窗左上角,邏輯像素(螢幕縮放 200% 時,1 = 2 個實體像素)。兩個都給才算數 |
@@ -130,6 +131,7 @@ k-float --version
 float.send(value)      // 傳一筆給外面:事件檔多一行 {"type":"message","data":value}
 float.onData(fn)       // spec 的 data 每次改變時呼叫 fn(data);註冊時若已有資料會先叫一次
 float.data             // 目前的 data
+float.files            // spec 的 files 資料夾的網址(結尾有 /);輔助程式 0.5.0 以前是 undefined
 float.close()          // 關掉這個視窗(跟使用者按 × 一樣:事件 closed by user、spec 檔刪掉)
 float.minimize()       // 縮小
 float.collapse({ width: 44, height: 44 })   // 收合成這個大小的按鈕(不給就用 spec 的 collapsedWidth × collapsedHeight)
@@ -173,6 +175,19 @@ float.onCollapsed(fn)  // 註冊時馬上呼叫一次 fn(collapsed),之後每次
 兩種都可以用 `data-float-nodrag` 把裡面的某一塊排除。`data-float-drag-click` 拖動時,視窗會比游標少走開頭那幾像素(門檻)。
 
 只讓背景透明、字不變淡(頁面自己用透明底色)沒有做:WebKitGTK 2.52 在透明視窗上重畫時不會先清掉上一張,幾秒內就疊成不透明、舊字也留著(2026-11-25 在 Mint 實測)。
+
+### 頁面自己的檔案(`files`)
+
+`html` 有大小上限(WebView2 約 2 MB),而且每次改 `data` 都會跟著重寫。大的程式、字型、圖片放在一個資料夾,spec 寫 `"files": "/絕對/路徑"`,要用時再載:
+
+```js
+const m = await import(float.files + "big.js");      // 模組裡的相對 import、動態 import 都可以
+link.href = float.files + "style.css";
+```
+
+- 只讀得到那個資料夾裡面的檔(`..`、指到外面的 symlink 都是 404),每個視窗只看得到自己的。
+- 網址在 Linux / macOS 是 `kfloat://localhost/`,Windows 是 `http://kfloat.localhost/`:用 `float.files`,不要自己寫。
+- 舊的輔助程式沒有 `float.files`,頁面要能在沒有它時照常運作。
 
 頁面是本機字串載入的,第一版不支援載外部網址當整頁(頁面裡自己 `fetch`、放 `<img src="https://…">` 不受限)。
 

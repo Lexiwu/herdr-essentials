@@ -7,6 +7,7 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
+    "@ant-design/icons": "^6.2.5",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-cpp": "^6.0.3",
@@ -26,9 +27,16 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@dagrejs/dagre": "^3.0.0",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.3",
-    "esbuild": "^0.28.2"
+    "@xyflow/react": "^12.11.0",
+    "antd": "^6.4.3",
+    "esbuild": "^0.28.2",
+    "mermaid": "^11.15.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   }
 }

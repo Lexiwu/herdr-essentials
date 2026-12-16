@@ -83,7 +83,8 @@ function events(text) {
 
 export const float = {
   /** Opens a window, or replaces the one with this id.
-   *  { id, html, data?, title?, x?, y?, width?, height?, topmost? (true), clickThrough? (false),
+   *  { id, html, files? (a folder on this machine: the page loads what is in it from `float.files`,
+   *      say import(float.files + "big.js"). Helper 0.5.0 or newer), data?, title?, x?, y?, width?, height?, topmost? (true), clickThrough? (false),
    *    opacity? (1: opaque; 0.8 lets a little of what is behind show through),
    *    behindOpacity? (the opacity while the person works in a window this one covers; back to
    *      `opacity` once this one has the focus),
