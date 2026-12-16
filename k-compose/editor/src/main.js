@@ -1,16 +1,17 @@
 // The page in the writing window (k-float). Data: { n, terminal, name, text, error, loading, add, models,
 // ai, replies }; a new n means: show this (a new Alt+W, or a send that failed). Ctrl+Enter sends, Enter is a
 // new line, Esc puts the text back into the terminal's input, not sent. Both go by the clipboard (the
-// app pastes it). Alt+P polishes what is selected, or all of it.
+// app pastes it). Alt+E (or Alt+P) polishes what is selected, or all of it.
 import { completionStatus } from "@codemirror/autocomplete";
 import { createEditor } from "./markdown.js";
 import { flushTables } from "./table.js";
+import { flushDiagrams, guiOpen, closeGui } from "./diagram.js";
 import { closePop, el } from "./pop.js";
 import { ask, answers, setTerminal } from "./ask.js";
 import { diff } from "./diff.js";
 
 const $ = (id) => document.getElementById(id);
-const HINT = "Ctrl+Enter 送出 · Enter 換行 · Alt+P 潤稿 · Esc 放回(不送)";
+const HINT = "Ctrl+Enter 送出 · Enter 換行 · Alt+E 潤稿 · Esc 放回(不送)";
 let n = null, terminal = null, sending = false, loading = false, added = false, quiet = false;
 let polish = null; // { from, to, before, after?, turn }: the part being polished follows what is typed around it
 let turn = 0;
@@ -25,6 +26,7 @@ const { view, reset } = createEditor($("edit"), {
   saveImage: async () => (await ask("image", {}, 60000)).path,
   onError: fail,
 });
+const flush = () => { flushTables(); flushDiagrams(); };
 const text = () => view.state.doc.toString();
 const draft = () => { if (terminal) float.send({ op: "draft", terminal, text: text() }); };
 view.contentDOM.addEventListener("compositionend", () => setTimeout(draft, 0));
@@ -41,9 +43,9 @@ function copy(value) {
   t.remove(); view.focus();
   return copied;
 }
-function away() { flushTables(); if (terminal) float.send({ op: "away", terminal, text: text(), copied: copy(text()) }); }
+function away() { flush(); if (terminal) float.send({ op: "away", terminal, text: text(), copied: copy(text()) }); }
 function send() {
-  flushTables();
+  flush();
   const value = text();
   if (sending || loading || !terminal || !value.trim()) return;
   sending = true; stop(); fail("");
@@ -53,7 +55,7 @@ function send() {
 function stop() { polish = null; turn++; $("review").style.display = "none"; $("polish").disabled = false; hint(); }
 async function start() {
   if (loading || sending || !terminal) return;
-  flushTables(); stop(); fail("");
+  flush(); stop(); fail("");
   const sel = view.state.selection.main, all = text();
   let from = sel.empty ? 0 : sel.from, to = sel.empty ? all.length : sel.to;
   const before = all.slice(from, to);
@@ -73,7 +75,7 @@ async function start() {
   } catch (e) { if (mine === turn) { stop(); fail(`沒潤成:${e.message}`); } }
 }
 function apply() {
-  flushTables();
+  flush();
   const p = polish;
   if (p?.after == null) return;
   if (view.state.sliceDoc(p.from, p.to) !== p.before) { stop(); fail("這段字在潤稿之後又改過,沒有套用。要的話再潤一次。"); return; }
@@ -84,9 +86,10 @@ function apply() {
 
 window.addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return;
+  if (guiOpen()) return; // the diagram editor has the keyboard
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { take(); if (e.repeat) return; if (polish?.after != null) apply(); else send(); }
-  else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyP") { take(); start(); }
+  else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyE" || e.code === "KeyP")) { take(); start(); }
   else if (e.key === "Escape") {
     if (closePop()) take();
     else if (completionStatus(view.state) === "active") return; // the editor closes its list
@@ -117,6 +120,7 @@ float.onData((d) => {
   if (!d) return;
   answers(d.replies);
   if (d.n !== n) {
+    if (terminal) { flush(); closeGui(); } // another terminal: what was open is written to the old one's draft
     n = d.n; terminal = d.terminal; setTerminal(terminal); sending = false; loading = false; added = false;
     closePop(); stop(); fail(d.error);
     $("to").textContent = `→ ${d.name || d.terminal || ""}`; $("to").title = d.terminal || "";
@@ -137,5 +141,5 @@ float.onData((d) => {
   loading = Boolean(d.loading);
   hint();
 });
-window.addEventListener("focus", () => { if (document.activeElement === document.body) view.focus(); });
+window.addEventListener("focus", () => { if (document.activeElement === document.body && !guiOpen()) view.focus(); });
 view.focus();

@@ -8,11 +8,13 @@
 //! <dir>/events/<id>.jsonl   what happened to it (written here, one JSON object per line)
 //! Protocol: doc/k-float-protocol.md
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -41,6 +43,8 @@ const PAGE_API: &str = r#"
   addEventListener("DOMContentLoaded", () => mark(window.float.collapsed));
   window.float = {
     data: undefined,
+    // Where the files of the spec's `files` folder are: import(float.files + "big.js").
+    files: window.__floatFiles,
     // Collapsed to a button (the spec's `collapsed`). The helper keeps it current.
     collapsed: !!window.__floatCollapsed,
     _fns: [],
@@ -205,15 +209,101 @@ const PAGE_API: &str = r#"
 })();
 "#;
 
+/// What `float.files` is. WebView2 has no schemes of its own: wry serves them as http://<scheme>.<host>.
+const FILES_SCHEME: &str = "kfloat";
+#[cfg(windows)]
+const FILES_URL: &str = "http://kfloat.localhost/";
+#[cfg(not(windows))]
+const FILES_URL: &str = "kfloat://localhost/";
+
+/// Window id -> its spec's `files` folder. Shared: on Linux a scheme belongs to the web context, so one
+/// handler answers for every window.
+static FILES: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
+fn set_files(id: &str, folder: Option<&str>) {
+    let mut all = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let all = all.get_or_insert_with(HashMap::new);
+    match folder {
+        Some(f) if !f.is_empty() => all.insert(id.to_string(), PathBuf::from(f)),
+        _ => all.remove(id),
+    };
+}
+
+/// The file a page asked for: below its window's folder (links followed), or None.
+fn file_in(root: &Path, url_path: &str) -> Option<PathBuf> {
+    let name = unescape(url_path.trim_start_matches('/'))?;
+    let name = Path::new(&name);
+    if name.as_os_str().is_empty() || !name.components().all(|c| matches!(c, Component::Normal(_))) {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    let file = root.join(name).canonicalize().ok()?;
+    (file.starts_with(&root) && file.is_file()).then_some(file)
+}
+
+fn unescape(s: &str) -> Option<String> {
+    let (b, mut out, mut i) = (s.as_bytes(), Vec::with_capacity(s.len()), 0);
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn mime(file: &Path) -> &'static str {
+    match file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "wasm" => "application/wasm",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve(id: &str, url_path: &str) -> wry::http::Response<Cow<'static, [u8]>> {
+    let root = FILES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|all| all.get(id).cloned());
+    let found = root.and_then(|r| file_in(&r, url_path)).and_then(|f| Some((mime(&f), fs::read(&f).ok()?)));
+    let (status, kind, body) = match found {
+        Some((kind, body)) => (200, kind, body),
+        None => (404, "text/plain", b"not found".to_vec()),
+    };
+    // The page itself has no origin (it is a string): without this header it can't import or use a font.
+    wry::http::Response::builder()
+        .status(status)
+        .header("Content-Type", kind)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-cache")
+        .body(Cow::Owned(body))
+        .expect("fixed headers")
+}
+
 fn page_api(id: &str, frame: bool, collapsed: bool) -> String {
     // The id is a file name the helper checked (valid_id): letters, digits, - and _.
-    format!("window.__floatId = \"{id}\";\nwindow.__floatFrameless = {};\nwindow.__floatCollapsed = {collapsed};\n{PAGE_API}", !frame)
+    format!("window.__floatId = \"{id}\";\nwindow.__floatFrameless = {};\nwindow.__floatCollapsed = {collapsed};\nwindow.__floatFiles = \"{FILES_URL}\";\n{PAGE_API}", !frame)
 }
 
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase", default)]
 struct Spec {
     html: String,
+    /// A folder on this machine whose files the page can load, from `float.files`: what is too big for
+    /// `html` (WebView2 takes 2 MB), or only needed at times. An absolute path.
+    files: Option<String>,
     data: Value,
     title: String,
     x: Option<f64>,
@@ -267,6 +357,7 @@ impl Default for Spec {
     fn default() -> Self {
         Spec {
             html: String::new(),
+            files: None,
             data: Value::Null,
             title: "k-float".into(),
             x: None,
@@ -1046,7 +1137,14 @@ fn open(
 
     let (ipc_id, ipc_proxy) = (id.to_string(), proxy.clone());
     let (load_id, load_proxy) = (id.to_string(), proxy.clone());
-    let webview_builder = WebViewBuilder::new_with_web_context(context)
+    set_files(id, spec.files.as_deref());
+    let mut webview_builder = WebViewBuilder::new_with_web_context(context).with_id(id);
+    // On Linux the first window registers the scheme for the whole context; a second time is an error.
+    static REGISTERED: AtomicBool = AtomicBool::new(false);
+    if !cfg!(target_os = "linux") || !REGISTERED.swap(true, Ordering::Relaxed) {
+        webview_builder = webview_builder.with_custom_protocol(FILES_SCHEME.into(), |id, request| serve(id, request.uri().path()));
+    }
+    let webview_builder = webview_builder
         // A window that appears must not take the keyboard from what the person is typing in,
         // unless its spec asks for it (`focus`).
         .with_focused(spec.focus)
@@ -1159,6 +1257,9 @@ fn apply(dir: &Path, f: &mut Float, spec: Spec) {
         click_through(dir, f, spec.click_through);
     }
     let focus = spec.focus && !old.focus;
+    if spec.files != old.files {
+        set_files(&f.id, spec.files.as_deref());
+    }
     if spec.html != old.html {
         // The page reloads; Loaded pushes the data again.
         if let Err(e) = f.webview.load_html(&spec.html) {
@@ -1863,6 +1964,26 @@ mod tests {
         assert!(!pick_wanted(&flag, SystemTime::now() + Duration::from_secs(10)));
         assert!(!flag.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_stay_inside_the_folder() {
+        let top = std::env::temp_dir().join(format!("k-float-files-{}", std::process::id()));
+        let root = top.join("root");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(top.join("secret"), "s").unwrap();
+        fs::write(root.join("sub/a b.js"), "1").unwrap();
+        assert!(file_in(&root, "/sub/a%20b.js").is_some());
+        for bad in ["/", "/sub", "/none.js", "/../secret", "/%2e%2e/secret", "/sub/../../secret", "//etc/passwd/../passwd", "/%", "/%zz"] {
+            assert!(file_in(&root, bad).is_none(), "{bad}");
+        }
+        assert!(file_in(&root, &format!("/{}", top.join("secret").display())).is_none());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(top.join("secret"), root.join("out")).unwrap();
+            assert!(file_in(&root, "/out").is_none());
+        }
+        fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

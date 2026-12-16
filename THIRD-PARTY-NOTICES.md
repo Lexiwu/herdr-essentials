@@ -50,3 +50,14 @@ notices are kept as required.
   the `@codemirror/*` and `@lezer/*` packages and their small helpers (`style-mod`, `w3c-keyname`,
   `crelt`, `@marijn/find-cluster-break`), all MIT by Marijn Haverbeke and others.
 - Full text: [`licenses/LICENSE-CodeMirror.txt`](licenses/LICENSE-CodeMirror.txt)
+
+## Mermaid, Excalidraw, React, Ant Design, React Flow and others (k-compose's diagrams)
+
+- Used in: `k-compose/mods/k-compose/diagrams/`, built from `k-compose/editor/`: mermaid (MIT),
+  @excalidraw/excalidraw (MIT), react (MIT), antd (MIT), @xyflow/react (MIT), @dagrejs/dagre (MIT) and the
+  packages they need (MIT, ISC, BSD-3-Clause, Apache-2.0, 0BSD, CC0-1.0, Unlicense, Zlib; dompurify under Apache-2.0).
+- Changed: Excalidraw's languages other than English and Traditional Chinese are left out, and it no longer
+  gets fonts from a CDN.
+- Full texts: [`licenses/LICENSES-k-compose-diagrams.txt`](licenses/LICENSES-k-compose-diagrams.txt)
+- Fonts in `diagrams/fonts/`, as Excalidraw ships them: Excalifont, Virgil, Assistant, Cascadia Code, Liberation
+  Sans, Lilita One, Nunito (SIL Open Font License 1.1, https://openfontlicense.org), Comic Shanns (MIT).

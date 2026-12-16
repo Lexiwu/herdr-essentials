@@ -23,6 +23,7 @@ import { cpp } from "@codemirror/lang-cpp";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { mentions } from "./complete.js";
 import { TableWidget } from "./table.js";
+import { blocks, canDraw, DiagramWidget, SAMPLES } from "./diagram.js";
 import { menu, linkDialog } from "./pop.js";
 
 const lang = (name, alias, make) => LanguageDescription.of({ name, alias, load: async () => make() });
@@ -87,6 +88,9 @@ const tables = (state) => {
 };
 const tableField = StateField.define({ create: tables, update: (v, tr) => (tr.docChanged ? tables(tr.state) : v), provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((view) => view.state.field(f))] });
 
+const diagrams = (state) => Decoration.set(canDraw() ? blocks(state).map((b, i) => Decoration.replace({ widget: new DiagramWidget(b, i), block: true }).range(b.from, b.to)) : [], true);
+const diagramField = StateField.define({ create: diagrams, update: (v, tr) => (tr.docChanged ? diagrams(tr.state) : v), provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((view) => view.state.field(f))] });
+
 const MARKS = { StrongEmphasis: "cm-strong", Emphasis: "cm-em", InlineCode: "cm-code", Link: "cm-link", Strikethrough: "cm-strike" };
 const SYMBOLS = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "LinkMark", "URL", "StrikethroughMark"]);
 function dress(view) {
@@ -141,7 +145,7 @@ const mouse = (onLink) => EditorView.domEventHandlers({
     return true;
   },
   contextmenu(e, view) {
-    if (e.target.closest?.(".tbl")) return false;
+    if (e.target.closest?.(".tbl, .dia")) return false;
     const sel = view.state.selection.main, pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
     const link = linkAt(view.state, sel.empty ? pos : sel.from);
     const replace = (from, to, insert, at = insert.length) => { view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + at } }); view.focus(); };
@@ -157,7 +161,8 @@ const mouse = (onLink) => EditorView.domEventHandlers({
     e.preventDefault();
     // A table needs an empty line before it, or it becomes part of the paragraph.
     const before = line.number > 1 && view.state.doc.line(line.number - 1).text.trim() ? "\n" : "";
-    menu(e.clientX, e.clientY, [["+ 表格", () => replace(line.from, line.to, `${before}${TABLE}\n`)], ["+ 程式碼", () => replace(line.from, line.to, CODE, 4)]]);
+    menu(e.clientX, e.clientY, [["+ 表格", () => replace(line.from, line.to, `${before}${TABLE}\n`)], ["+ 程式碼", () => replace(line.from, line.to, CODE, 4)],
+      ...(canDraw() ? SAMPLES.map(([name, code]) => [`+ ${name}`, () => replace(line.from, line.to, `${before}${code}\n`)]) : [])]);
     return true;
   },
 });
@@ -195,7 +200,7 @@ export function createEditor(parent, { onChange, onLink, saveImage, onError }) {
     keymap.of([...completionKeymap, ...defaultKeymap.filter((k) => k.key !== "Mod-Enter"), ...historyKeymap, indentWithTab]),
     markdown({ extensions: [Table, Strikethrough, TaskList], codeLanguages: LANGUAGES }),
     syntaxHighlighting(colours), autocompletion({ override: [mentions], icons: false }), EditorView.lineWrapping,
-    placeholder("寫給這個 terminal…"), tableField, mouse(onLink), preview, look,
+    placeholder("寫給這個 terminal…"), tableField, diagramField, mouse(onLink), preview, look,
     EditorView.domEventHandlers({
       // WebKitGTK tells a page nothing about a picture on the clipboard: Ctrl+V that brought nothing asks the mod.
       keydown(e, view) {

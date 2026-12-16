@@ -145,6 +145,14 @@ const inside = (p) => path.resolve(job.cwd || os.homedir(), p || '.');
     const agy = r.out.split('\n').map((l) => l.split('\t')).filter((c) => c.length > 1 && /^[A-Za-z0-9._-]{1,80}$/.test(c[0].trim())).map((c) => ({ id: c[0].trim(), label: c[1].trim() }));
     return say({ claude: Boolean(find('claude')), agy: agy });
   }
+  if (job.op === 'd2') {
+    if (!find('d2')) return say({ missing: true });
+    const dir = temp();
+    try {
+      const r = await run('d2', ['--no-xml-tag', '--theme=200', '-', '-'], { cwd: dir, input: job.code, timeout: 20000 });
+      return say(r.code === 0 && r.out.includes('<svg') ? { svg: r.out } : { error: why(r) });
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
   if (job.op === 'ls') {
     const items = fs.readdirSync(inside(job.path), { withFileTypes: true }).filter((e) => e.name !== '.git').map((e) => {
       let dir = e.isDirectory(); if (e.isSymbolicLink()) { try { dir = fs.statSync(path.join(inside(job.path), e.name)).isDirectory(); } catch (x) {} }

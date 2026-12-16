@@ -36,6 +36,19 @@ sleep 1.5
 has "data update reached the page without a reload" '"data":{"got":7}'
 [ "$(grep -c '"type":"ready"' "$D/events/demo.jsonl")" = 1 ] && ok "no reload on data update" || bad "no reload on data update"
 xwininfo -root -tree | grep k-float-smoke | grep -q 360x && ok "resized to 360" || bad "resized to 360"
+# files:頁面從資料夾載模組;資料夾外面的拿不到。
+mkdir -p "$D/files"; echo 'export const a = "from-a";' > "$D/files/a.js"; echo 'import { a } from "./a.js"; export const b = a + "-b";' > "$D/files/b.js"
+python3 - "$D" <<'EOF'
+import json, sys
+d = sys.argv[1]
+h = """<script>(async () => { const m = await import(float.files + "b.js").catch((e) => ({ b: String(e) }));
+  const r = await fetch(float.files + "%2e%2e/windows/demo.json").then((r) => r.status, (e) => String(e)); float.send({ mod: m.b, outside: r }); })()</script>"""
+json.dump({"title": "k-float-files", "html": h, "files": d + "/files", "x": 500, "y": 60, "width": 200, "height": 100}, open(d + "/windows/files.json", "w"))
+EOF
+sleep 2
+grep -q '"mod":"from-a-b"' "$D/events/files.jsonl" 2>/dev/null && ok "files: modules load from the folder" || bad "files: modules load from the folder"
+grep -q '"outside":404' "$D/events/files.jsonl" 2>/dev/null && ok "files: nothing outside the folder" || bad "files: nothing outside the folder"
+rm "$D/windows/files.json"
 [ -n "$SHOT" ] && ffmpeg -loglevel error -y -f x11grab -video_size 800x500 -i "$DISPLAY" -frames:v 1 "$SHOT"
 
 # 半透明:設到視窗屬性上;桌面沒有合成器(測試環境的 Xvfb)時畫面不會變,要記一筆 warning,有合成器就不該記。

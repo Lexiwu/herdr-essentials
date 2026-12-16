@@ -2,7 +2,7 @@
 // (keys.json "terminal": { "alt-w": "k-compose.open" }, install.sh adds it) opens a desktop window
 // with the keyboard in it, where you put it last (say, in front of you while the terminals are on a side screen).
 // Ctrl+Enter sends the text to that terminal and puts the keyboard back on it; Esc puts the text back into
-// the terminal's input without sending it. Alt+P polishes it with an AI (remote.js), by default in a copy of
+// the terminal's input without sending it. Alt+E (or Alt+P) polishes it with an AI (remote.js), by default in a copy of
 // the terminal's own Claude Code session. Text already typed in Claude Code's input comes along on Alt+W.
 // A mod can't see the keys going to a terminal, so typing alone can't open it: the key does. It runs
 // from a 1 px block in the layout (install.sh puts one in k-main).
@@ -19,6 +19,8 @@ import { saveImage } from "./image.js";
 
 const ID = "k-compose";
 const SIZE = { width: 720, height: 320 };
+// What the page loads when there is a diagram (k-float 0.5.0): built from k-compose/editor too.
+const files = () => `${appHome().replace(/[\\/]+$/, "")}/mods/k-compose/diagrams`;
 
 const S = {
   reader: null, // the init whose loop reads the keys
@@ -58,11 +60,10 @@ const show = (patch, terminal) => (line = line.then(async () => {
 const ai = () => ({ model: null, session: true, ...kept("ai", {}) });
 
 // remote.js's script on the terminal's machine → its answer.
-async function remote(terminal, job, timeout = 30000) {
-  const at = S.at[terminal] ?? {};
+async function remote(terminal, job, timeout = 30000, at = S.at[terminal] ?? {}) {
   const arg = encodeJob({ cwd: at.cwd, ...job });
   const windows = /^[A-Za-z]:[\\/]/.test(at.cwd ?? "") || (!at.machine && window()?.platform === "windows");
-  if (arg.length > (windows ? MAX_ARG.windows : MAX_ARG.other)) throw new Error("字太多了,選一段來潤");
+  if (arg.length > (windows ? MAX_ARG.windows : MAX_ARG.other)) throw new Error(job.op === "polish" ? "字太多了,選一段來潤" : "字太多了");
   let r;
   try { r = await exec("node", ["-e", SCRIPT, arg], { on: at.machine ?? null, timeout }); }
   catch (e) { throw new Error(`${at.machine ?? "這台"} 跑不了 node:${e?.message ?? e}`); }
@@ -119,8 +120,36 @@ async function image(terminal) {
   return { path };
 }
 
+// d2 is a program, not something a page can run: this machine's, else the terminal's.
+async function d2(terminal, m) {
+  const job = { op: "d2", code: String(m.code ?? "") }, at = S.at[terminal] ?? {};
+  let r = await remote(terminal, job, 30000, {}).catch((e) => { if (at.machine && /跑不了 node/.test(e.message)) return null; throw e; });
+  if (!r?.svg && at.machine) r = await remote(terminal, job, 30000);
+  if (!r?.svg) throw new Error("沒有 d2 這個程式(https://d2lang.com)");
+  return r;
+}
+
+// The window for drawing: most of its screen, and back to where and how big it was.
+async function size(terminal, m) {
+  // Kept, not only in memory: the mod may be loaded again (a layout switch) while the window is big.
+  const was = kept("small", null);
+  if (!m.big) {
+    keep("small", null);
+    if (was) await float.update(ID, was);
+    return;
+  }
+  const spec = await float.get(ID);
+  if (spec?.html !== PAGE || spec.data?.terminal !== terminal) return;
+  const s = m.screen ?? {}, n = (v) => Number.isFinite(v);
+  if (was || ![s.x, s.y, s.width, s.height].every(n) || !n(spec.x) || !n(spec.y)) return;
+  keep("small", place(spec));
+  const width = Math.max(spec.width, Math.min(1200, s.width - 40)), height = Math.max(spec.height, Math.min(800, s.height - 60));
+  const into = (v, from, room) => Math.max(from, Math.min(v, from + Math.max(0, room)));
+  await float.update(ID, { width, height, x: into(spec.x, s.x, s.width - width), y: into(spec.y, s.y, s.height - height) });
+}
+
 const ASKS = {
-  polish, image,
+  polish, image, d2,
   ls: (terminal, m) => remote(terminal, { op: "ls", path: String(m.path ?? ".") }),
   read: (terminal, m) => remote(terminal, { op: "read", path: String(m.path ?? "") }),
 };
@@ -128,6 +157,8 @@ async function answer(terminal, m) {
   let r;
   try { r = await ASKS[m.op](terminal, m); } catch (e) { r = { error: String(e?.message ?? e).slice(0, 500) }; await note(`${m.op} failed`, r.error); }
   S.replies = [...S.replies, { id: m.id, ...r }].slice(-8);
+  // A drawing can be big, and every change of the data writes all of it again.
+  while (S.replies.length > 1 && JSON.stringify(S.replies).length > 600000) S.replies.shift();
   await show({ replies: S.replies }, terminal);
 }
 
@@ -165,8 +196,9 @@ async function open() {
   // press again and again), saying it is reading; what was typed in Claude Code's input comes after.
   const draft = drafts()[f.terminal] ?? "";
   const data = { n: ++S.n, terminal: f.terminal, name, text: draft, error: null, loading: true, models: S.models[S.at[f.terminal].machine ?? ""]?.list ?? null, ai: ai(), replies: [] };
-  if (now?.html === PAGE) await float.update(ID, { data, focus: true, minimized: false });
-  else await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), ...place(now), frame: false, focus: true, html: PAGE, data });
+  if (now?.html === PAGE) await float.update(ID, { files: files(), data, focus: true, minimized: false });
+  else await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), ...(now ? kept("small", null) ?? place(now) : {}), frame: false, focus: true, html: PAGE, files: files(), data });
+  if (now?.html !== PAGE) keep("small", null); // a new page has no drawing open
   await note("window asked for", { terminal: f.terminal });
   models(f.terminal).then((list) => show({ models: list }, f.terminal), (e) => note("models failed", String(e?.message ?? e)));
   // What was already typed comes along (the page adds it to what is in the window) and leaves the terminal.
@@ -206,6 +238,7 @@ async function pull(terminal) {
 
 async function back(terminal) {
   await float.close(ID);
+  keep("small", null);
   try { run("pane.focus", { terminal }); } catch {}
 }
 
@@ -237,7 +270,7 @@ async function send(terminal, text, copied) {
   if (!why && r.code === 0) { setDraft(terminal, ""); await note("sent"); return; }
   await note("not sent", { code: r.code, why, out: (r.stderr || r.stdout || "").slice(0, 300) });
   const data = { n: ++S.n, terminal, name: terminal, text, models: S.models[S.at[terminal]?.machine ?? ""]?.list ?? null, ai: ai(), replies: [], error: why ?? `沒送出:${(r.stderr || r.stdout || "").trim() || "hc " + r.code}` };
-  await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), frame: false, focus: true, html: PAGE, data });
+  await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), frame: false, focus: true, html: PAGE, files: files(), data });
 }
 
 // Esc: the text goes back into the terminal's input, not sent (the page put it on the clipboard: there is
@@ -260,6 +293,7 @@ async function event(e, cx) {
     if (!terminal) return;
     if (m.op === "draft" && typeof m.text === "string") setDraft(terminal, m.text);
     else if (m.op === "ai") keep("ai", { model: typeof m.model === "string" ? m.model : null, session: m.session !== false });
+    else if (m.op === "size") await size(terminal, m);
     else if (m.op === "link" && typeof m.url === "string") await openLink(m.url);
     // Not waited for: what is typed and sent meanwhile comes through here too.
     else if (Object.hasOwn(ASKS, m.op) && typeof m.id === "string") cx.spawn(async () => answer(terminal, m));
@@ -267,7 +301,7 @@ async function event(e, cx) {
     else if (m.op === "send" && typeof m.text === "string" && m.text.trim()) await send(terminal, m.text.replace(/\s+$/, ""), m.copied === true);
   } else if (e.type === "moved" || e.type === "resized") {
     const spec = await float.get(ID);
-    if (spec?.html === PAGE) keep("place", { ...place(kept("place", {})), ...place(spec) });
+    if (spec?.html === PAGE && !kept("small", null)) keep("place", { ...place(kept("place", {})), ...place(spec) });
   }
 }
 
