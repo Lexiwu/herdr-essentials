@@ -1,25 +1,32 @@
 // k-compose (herdr-essentials): write a terminal's input in a window of its own. Alt+W in a terminal
 // (keys.json "terminal": { "alt-w": "k-compose.open" }, install.sh adds it) opens a desktop window
 // with the keyboard in it, where you put it last (say, in front of you while the terminals are on a side screen).
-// Enter sends the text to that terminal and puts the keyboard back on it; Esc puts the text back into
-// the terminal's input without sending it. Text already typed in Claude Code's input comes along on Alt+W.
+// Ctrl+Enter sends the text to that terminal and puts the keyboard back on it; Esc puts the text back into
+// the terminal's input without sending it. Alt+P polishes it with an AI (remote.js), by default in a copy of
+// the terminal's own Claude Code session. Text already typed in Claude Code's input comes along on Alt+W.
 // A mod can't see the keys going to a terminal, so typing alone can't open it: the key does. It runs
 // from a 1 px block in the layout (install.sh puts one in k-main).
-// The window is a k-float one (float.js, a copy of k-float/mods/k-float/float.js).
+// The window is a k-float one (float.js, a copy of k-float/mods/k-float/float.js); its page is built from
+// k-compose/editor.
 import { View, div } from "gpui-kit";
-import { focused, hc, nextCommand, run, checking, appHome } from "herdr";
+import { focused, spaces, hc, exec, window, nextCommand, run, checking, appHome } from "herdr";
 import * as fs from "fs/promises";
 import { float } from "./float.js";
 import { PAGE } from "./page.js";
 import { inputText, backspaces, otherChosen } from "./screen.js";
+import { SCRIPT, MAX_ARG, CLAUDE, encodeJob, polishPrompt, cleanAnswer, ownModels } from "./remote.js";
+import { saveImage } from "./image.js";
 
 const ID = "k-compose";
-const SIZE = { width: 640, height: 220 };
+const SIZE = { width: 720, height: 320 };
 
 const S = {
   reader: null, // the init whose loop reads the keys
   target: null, // the terminal the window writes to
   n: 0, // bumped when the page is to show new data (a new target / text)
+  at: {}, // terminal -> { machine, cwd }, from when the window was opened for it
+  models: {}, // machine ("" is this one) -> { at, list }
+  replies: [], // the last answers to the page's questions (ask.js)
   mark: undefined, // last window event handled: several copies of the mod read the same events
 };
 
@@ -39,6 +46,96 @@ async function note(what, detail) {
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(`${dir}/last.json`, JSON.stringify(steps, null, 1));
   } catch {}
+}
+
+// What the window shows, changed one after another: each change reads the file and writes it back.
+let line = Promise.resolve();
+const show = (patch, terminal) => (line = line.then(async () => {
+  const now = await float.get(ID);
+  if (now?.html !== PAGE || now.data?.terminal !== terminal) return; // closed, or for another terminal by now
+  await float.update(ID, { data: { ...now.data, ...patch } });
+}).catch((e) => note("show failed", String(e?.message ?? e))));
+const ai = () => ({ model: null, session: true, ...kept("ai", {}) });
+
+// remote.js's script on the terminal's machine → its answer.
+async function remote(terminal, job, timeout = 30000) {
+  const at = S.at[terminal] ?? {};
+  const arg = encodeJob({ cwd: at.cwd, ...job });
+  const windows = /^[A-Za-z]:[\\/]/.test(at.cwd ?? "") || (!at.machine && window()?.platform === "windows");
+  if (arg.length > (windows ? MAX_ARG.windows : MAX_ARG.other)) throw new Error("字太多了,選一段來潤");
+  let r;
+  try { r = await exec("node", ["-e", SCRIPT, arg], { on: at.machine ?? null, timeout }); }
+  catch (e) { throw new Error(`${at.machine ?? "這台"} 跑不了 node:${e?.message ?? e}`); }
+  let out = null;
+  try { out = JSON.parse(r.stdout.trim().split("\n").pop()); } catch {}
+  if (!out) throw new Error((r.stderr || r.stdout || `node ${r.code}`).trim().slice(-300));
+  if (out.error) throw new Error(out.error);
+  return out;
+}
+
+// The models to choose from on the terminal's machine, fastest first; asked again after ten minutes.
+async function models(terminal) {
+  const key = S.at[terminal]?.machine ?? "", now = S.models[key];
+  if (now && Date.now() - now.at < 600000) return now.list;
+  const r = await remote(terminal, { op: "models" });
+  const quick = (id) => (/low|lite|flash/i.test(id) ? 0 : 1);
+  let own = [];
+  try { own = ownModels(await fs.readFile(`${appHome().replace(/[\\/]+$/, "")}/data/k-compose/ai.json`, "utf8")); } catch {}
+  const list = [...(r.claude ? CLAUDE.map((m) => ({ id: `claude:${m}`, label: m, group: "Claude" })) : []),
+    ...[...r.agy].sort((a, b) => quick(a.id) - quick(b.id)).map((m) => ({ id: `agy:${m.id}`, label: m.label, group: "Antigravity" })), ...own];
+  S.models[key] = { at: Date.now(), list };
+  return list;
+}
+
+async function polish(terminal, m) {
+  const list = await models(terminal);
+  const model = list.find((x) => x.id === m.model) ?? list[0];
+  if (!model) throw new Error("這台沒有 claude 或 agy,也沒有在 ai.json 設定別的");
+  const t = await info(terminal);
+  const engine = model.command ? "own" : model.id.split(":")[0];
+  const session = engine === "claude" && m.session !== false && t?.status?.app === "claude-code";
+  // Without the conversation, the end of the screen says what it is about.
+  const s = await hc(["read", terminal]).catch(() => null);
+  const screen = s?.code === 0 ? s.stdout.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim().slice(-3000) : null;
+  const whole = typeof m.whole === "string" ? m.whole : null;
+  const began = Date.now();
+  const r = await remote(terminal, { op: "polish", engine, model: model.id.slice(engine.length + 1), command: model.command, pid: t?.foreground?.pid,
+    prompts: { session: session ? polishPrompt({ text: m.text, whole, session: true }) : null, plain: polishPrompt({ text: m.text, whole, screen }) } }, 240000);
+  const text = cleanAnswer(r.text, m.text);
+  await note("polished", { model: model.id, used: r.used, note: r.note ?? null, ms: Date.now() - began, chars: [m.text.length, text.length] });
+  if (!text) throw new Error("模型沒有回東西");
+  return { text, label: model.label, used: r.used, note: r.note ?? null };
+}
+
+// The clipboard's picture as a file the terminal's program can read.
+async function image(terminal) {
+  const file = await saveImage();
+  const machine = S.at[terminal]?.machine;
+  if (!machine) return { path: file };
+  const r = await hc(["put", terminal.includes("/") ? terminal : `${machine}/${terminal}`, file, "--json"]);
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().slice(0, 300));
+  let path = r.stdout.trim();
+  try { const j = JSON.parse(path); path = j.path ?? j.landed ?? j.file ?? Object.values(j).find((v) => typeof v === "string") ?? path; } catch {}
+  return { path };
+}
+
+const ASKS = {
+  polish, image,
+  ls: (terminal, m) => remote(terminal, { op: "ls", path: String(m.path ?? ".") }),
+  read: (terminal, m) => remote(terminal, { op: "read", path: String(m.path ?? "") }),
+};
+async function answer(terminal, m) {
+  let r;
+  try { r = await ASKS[m.op](terminal, m); } catch (e) { r = { error: String(e?.message ?? e).slice(0, 500) }; await note(`${m.op} failed`, r.error); }
+  S.replies = [...S.replies, { id: m.id, ...r }].slice(-8);
+  await show({ replies: S.replies }, terminal);
+}
+
+async function openLink(url) {
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(url)) return;
+  const p = window()?.platform;
+  if (p === "windows") await exec("rundll32.exe", ["url.dll,FileProtocolHandler", url]);
+  else await exec(p === "macos" ? "open" : "xdg-open", [url]);
 }
 
 const place = (spec) => {
@@ -62,19 +159,21 @@ async function open() {
     return;
   }
   S.target = f.terminal;
+  S.at[f.terminal] = { machine: spaces().find((s) => s.id === f.space)?.machine ?? null, cwd: f.cwd };
   const name = [f.agent, f.cwd ? f.cwd.split(/[\\/]/).filter(Boolean).pop() : null].filter(Boolean).join(" · ") || f.terminal;
   // The window first (reading a remote terminal takes most of a second: no window meanwhile made people
   // press again and again), saying it is reading; what was typed in Claude Code's input comes after.
   const draft = drafts()[f.terminal] ?? "";
-  const data = { n: ++S.n, terminal: f.terminal, name, text: draft, error: null, loading: true };
+  const data = { n: ++S.n, terminal: f.terminal, name, text: draft, error: null, loading: true, models: S.models[S.at[f.terminal].machine ?? ""]?.list ?? null, ai: ai(), replies: [] };
   if (now?.html === PAGE) await float.update(ID, { data, focus: true, minimized: false });
   else await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), ...place(now), frame: false, focus: true, html: PAGE, data });
   await note("window asked for", { terminal: f.terminal });
+  models(f.terminal).then((list) => show({ models: list }, f.terminal), (e) => note("models failed", String(e?.message ?? e)));
   // What was already typed comes along (the page adds it to what is in the window) and leaves the terminal.
   let pulled = "";
   try { pulled = await pull(f.terminal); } catch (e) { await note("pull failed", String(e?.message ?? e)); }
   if (pulled && !draft.endsWith(pulled)) setDraft(f.terminal, [draft, pulled].filter(Boolean).join("\n"));
-  if ((await float.get(ID))?.html === PAGE && S.target === f.terminal) await float.update(ID, { data: { ...data, loading: false, add: pulled || null } });
+  await show({ loading: false, add: pulled || null }, f.terminal);
 }
 
 // The terminal's program and size (hc get), or null.
@@ -127,7 +226,7 @@ async function send(terminal, text, copied) {
     // It is asking: only the "Other" line takes typing, and only if the person put the cursor there.
     const screen = await hc(["read", terminal]);
     if (screen.code === 0 && otherChosen(screen.stdout)) await note("asking, Other chosen: typed into it");
-    else why = "選單開著：先在 terminal 選到 Other 那一欄，再按 Enter 送(字留著)";
+    else why = "選單開著：先在 terminal 選到 Other 那一欄，再按 Ctrl+Enter 送(字留著)";
   }
   if (!why) {
     if (copied && t?.status?.app === "claude-code") {
@@ -137,7 +236,7 @@ async function send(terminal, text, copied) {
   }
   if (!why && r.code === 0) { setDraft(terminal, ""); await note("sent"); return; }
   await note("not sent", { code: r.code, why, out: (r.stderr || r.stdout || "").slice(0, 300) });
-  const data = { n: ++S.n, terminal, name: terminal, text, error: why ?? `沒送出:${(r.stderr || r.stdout || "").trim() || "hc " + r.code}` };
+  const data = { n: ++S.n, terminal, name: terminal, text, models: S.models[S.at[terminal]?.machine ?? ""]?.list ?? null, ai: ai(), replies: [], error: why ?? `沒送出:${(r.stderr || r.stdout || "").trim() || "hc " + r.code}` };
   await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), frame: false, focus: true, html: PAGE, data });
 }
 
@@ -151,7 +250,7 @@ async function away(terminal, text, copied) {
   catch (e) { setDraft(terminal, text); await note("away: paste failed, kept", String(e?.message ?? e)); }
 }
 
-async function event(e) {
+async function event(e, cx) {
   if (S.mark === undefined) S.mark = kept("mark", null);
   if (S.mark && (e.t < S.mark.t || (e.t === S.mark.t && e.seq <= S.mark.seq))) return;
   S.mark = { t: e.t, seq: e.seq }; keep("mark", S.mark);
@@ -160,6 +259,10 @@ async function event(e) {
     const terminal = typeof m.terminal === "string" ? m.terminal : null;
     if (!terminal) return;
     if (m.op === "draft" && typeof m.text === "string") setDraft(terminal, m.text);
+    else if (m.op === "ai") keep("ai", { model: typeof m.model === "string" ? m.model : null, session: m.session !== false });
+    else if (m.op === "link" && typeof m.url === "string") await openLink(m.url);
+    // Not waited for: what is typed and sent meanwhile comes through here too.
+    else if (Object.hasOwn(ASKS, m.op) && typeof m.id === "string") cx.spawn(async () => answer(terminal, m));
     else if (m.op === "away") await away(terminal, typeof m.text === "string" ? m.text : "", m.copied === true);
     else if (m.op === "send" && typeof m.text === "string" && m.text.trim()) await send(terminal, m.text.replace(/\s+$/, ""), m.copied === true);
   } else if (e.type === "moved" || e.type === "resized") {
@@ -171,7 +274,7 @@ async function event(e) {
 export default class Compose extends View {
   init(_props, cx) {
     if (checking()) return;
-    float.listen(cx, ID, (e) => event(e));
+    float.listen(cx, ID, (e, cx) => event(e, cx));
     // One key reader: the latest init's. A layout switch reloads the mod and drops the old reader's loop
     // while this module's state stays (a "started" flag here left Alt+W dead after a switch); an older
     // reader still alive hands over after one more key.
