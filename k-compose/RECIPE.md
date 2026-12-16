@@ -7,7 +7,7 @@ This file is the brief: enough to build Compose from an empty folder. The files 
 ## What you see
 
 - A frameless k-float window (720 × 320 at first): a strip on top with `→ <agent · folder>`, the keys, the model, "接原對話" (use the conversation), ✨ (polish) and a ✕; the editor fills the rest.
-- Ctrl+Enter (Cmd+Enter) sends; Enter is a new line; Alt+P polishes; Esc (or ✕) puts the text back into the terminal's input without sending it.
+- Ctrl+Enter (Cmd+Enter) sends; Enter is a new line; Alt+E (or Alt+P) polishes; Esc (or ✕) puts the text back into the terminal's input without sending it.
 - Drag the strip to move it, the edges to resize it: the place and size are remembered.
 - **Markdown** is shown as it will look, except on the lines the cursor is on: headings, bold, links, quotes, pictures, code blocks in colour. A table is a grid: type in the cells, add and remove rows and columns, click `—` / `L` / `C` / `R` for the alignment, or edit its source. What is sent is the Markdown text.
 - **Diagrams**: a closed ` ```mermaid `, ` ```d2 ` or ` ```excalidraw ` block is shown as its picture, with 原始碼 (its text) and 圖形編輯 (the graphical editor; a double click too). Editors: flowchart, state, ERD, class, sequence, architecture, mind map, D2, and the Excalidraw whiteboard. Meanwhile the window grows to at most 1200 × 800, and goes back after. 套用 or ✕ writes the diagram back as text, Ctrl+S writes and stays, 取消 drops it. Right-click an empty line to insert one to start from.

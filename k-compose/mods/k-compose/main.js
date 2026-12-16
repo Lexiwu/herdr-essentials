@@ -2,7 +2,7 @@
 // (keys.json "terminal": { "alt-w": "k-compose.open" }, install.sh adds it) opens a desktop window
 // with the keyboard in it, where you put it last (say, in front of you while the terminals are on a side screen).
 // Ctrl+Enter sends the text to that terminal and puts the keyboard back on it; Esc puts the text back into
-// the terminal's input without sending it. Alt+P polishes it with an AI (remote.js), by default in a copy of
+// the terminal's input without sending it. Alt+E (or Alt+P) polishes it with an AI (remote.js), by default in a copy of
 // the terminal's own Claude Code session. Text already typed in Claude Code's input comes along on Alt+W.
 // A mod can't see the keys going to a terminal, so typing alone can't open it: the key does. It runs
 // from a 1 px block in the layout (install.sh puts one in k-main).

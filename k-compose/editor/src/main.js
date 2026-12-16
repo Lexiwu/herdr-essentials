@@ -1,7 +1,7 @@
 // The page in the writing window (k-float). Data: { n, terminal, name, text, error, loading, add, models,
 // ai, replies }; a new n means: show this (a new Alt+W, or a send that failed). Ctrl+Enter sends, Enter is a
 // new line, Esc puts the text back into the terminal's input, not sent. Both go by the clipboard (the
-// app pastes it). Alt+P polishes what is selected, or all of it.
+// app pastes it). Alt+E (or Alt+P) polishes what is selected, or all of it.
 import { completionStatus } from "@codemirror/autocomplete";
 import { createEditor } from "./markdown.js";
 import { flushTables } from "./table.js";
@@ -11,7 +11,7 @@ import { ask, answers, setTerminal } from "./ask.js";
 import { diff } from "./diff.js";
 
 const $ = (id) => document.getElementById(id);
-const HINT = "Ctrl+Enter 送出 · Enter 換行 · Alt+P 潤稿 · Esc 放回(不送)";
+const HINT = "Ctrl+Enter 送出 · Enter 換行 · Alt+E 潤稿 · Esc 放回(不送)";
 let n = null, terminal = null, sending = false, loading = false, added = false, quiet = false;
 let polish = null; // { from, to, before, after?, turn }: the part being polished follows what is typed around it
 let turn = 0;
@@ -89,7 +89,7 @@ window.addEventListener("keydown", (e) => {
   if (guiOpen()) return; // the diagram editor has the keyboard
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { take(); if (e.repeat) return; if (polish?.after != null) apply(); else send(); }
-  else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyP") { take(); start(); }
+  else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyE" || e.code === "KeyP")) { take(); start(); }
   else if (e.key === "Escape") {
     if (closePop()) take();
     else if (completionStatus(view.state) === "active") return; // the editor closes its list
