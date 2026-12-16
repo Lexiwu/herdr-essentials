@@ -104,6 +104,22 @@ else
   grep -q '"k-tabs"' "$K" && grep -q '"k-spaces"' "$K" \
     || { rm -f "$K"; echo "layout: k-main.json 沒換到 k-tabs / k-spaces,已刪掉,請手動檢查" >&2; exit 1; }
 fi
+# k-compose(terminal 裡按 Alt+W 開寫字視窗):要一直在版面裡才收得到按鍵,放一個 1px、不畫東西的區塊在 terminal 那一欄。
+# 以前在 herdr-kirin 叫 kirin-compose 的區塊順手拿掉(兩個都在會搶同一個鍵)。重跑不會重複放。要 node 改 JSON。
+if ! grep -q '"k-compose"' "$K" || grep -q '"kirin-compose"' "$K"; then
+  if command -v node >/dev/null && K="$K" node -e '
+    const fs = require("fs"), f = process.env.K, l = JSON.parse(fs.readFileSync(f, "utf8"));
+    const all = []; (function walk(n, up) { all.push([n, up]); (n.children ?? []).forEach((c) => walk(c, [...up, n])); })(l, []);
+    for (const [n, up] of all) if (up.length && n.content?.mod === "kirin-compose") up[up.length - 1].children.splice(up[up.length - 1].children.indexOf(n), 1);
+    if (!all.some(([n]) => n.content?.mod === "k-compose")) {
+      const up = all.find(([n]) => n.content?.tab)?.[1] ?? [];
+      const col = [...up].reverse().find((p) => p.type === "column");
+      if (!col) process.exit(1);
+      col.children.push({ id: "k-compose", type: "block", size: { px: 1 }, content: { mod: "k-compose" } });
+    }
+    fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 加上 k-compose 區塊(1px,Alt+W 寫字視窗)"
+  else echo "layout: k-compose 沒放進 k-main(找不到放 terminal 的 column 或沒有 node);Alt+W 不會有反應" >&2; fi
+fi
 # k-chrome(Settings 開 k-settings,裡面有 Profiles、Mods 頁):換掉 workspace-chrome,底部維持兩列的 69px;
 # 舊版裝過的(97px 三列、125px 四列)縮回 69px。重跑不會重複換。
 if ! grep -q '"k-chrome"' "$K"; then
@@ -198,6 +214,17 @@ navkey ctrl-q k-chrome.last-input
 # ctrl-shift-k 原本就是內建 picker,留著。
 [ -e "$KJ" ] && grep -q '"ctrl-shift-t": *"mod.open:picker"' "$KJ" && sed -i.bak -E 's/"ctrl-shift-t": *"mod.open:picker"/"ctrl-shift-t": "mod.open:k-picker"/' "$KJ" && rm -f "$KJ.bak" && echo "keys: ctrl-shift-t 從 mod.open:picker 改成 mod.open:k-picker"
 navkey ctrl-shift-t mod.open:k-picker tab.new
+# k-compose 的快捷鍵:keys.json 的 terminal 區 alt-w → k-compose.open(以前的 kirin-compose.open 一起換掉)。綁了別的不動、只提醒。
+if [ -e "$KJ" ] && command -v node >/dev/null; then
+  KJ="$KJ" node -e '
+    const fs = require("fs"), f = process.env.KJ; let k;
+    try { k = JSON.parse(fs.readFileSync(f, "utf8")); } catch { console.error("keys: keys.json 讀不懂,沒加 alt-w(自己在 terminal 區加 \"alt-w\": \"k-compose.open\")"); process.exit(0); }
+    const t = k.terminal ??= {}, now = t["alt-w"];
+    if (now === "k-compose.open") process.exit(0);
+    if (now && now !== "kirin-compose.open") { console.error(`keys: terminal 的 alt-w 已綁成 ${now},沒改成 k-compose.open`); process.exit(0); }
+    t["alt-w"] = "k-compose.open"; fs.writeFileSync(f, JSON.stringify(k, null, 2) + "\n");
+    console.log("keys: terminal 的 alt-w → k-compose.open(寫字視窗)");'
+elif [ ! -e "$KJ" ]; then echo "keys: 還沒有 keys.json,k-compose 沒加 alt-w:先在 Settings 改一個快捷鍵讓它產生再重跑" >&2; fi
 # Claude Code 的 statusLine 回報器:把模型、強度寫成 terminal 標籤,k-agents 的 Agents 列換 icon / 底色。
 # 只在 ~/.claude/settings.json 還沒有 statusLine 時加;已有別的就不動,只提醒。要 node 改 JSON。
 SL="$HERE/vscode-layout/tools/statusline/herdr-statusline.sh"
