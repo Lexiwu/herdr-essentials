@@ -42,3 +42,11 @@ notices are kept as required.
 - `tools/statusline/herdr-statusline.sh` follows its approach (a Claude Code statusLine command
   that writes `herdr.model` / `herdr.effort` terminal labels) and its label names. The script was
   written for this repository; no code was copied.
+
+## CodeMirror 6 and Lezer (MIT)
+
+- Source: https://codemirror.net, https://lezer.codemirror.net
+- Used in: `k-compose/mods/k-compose/page.js`, a bundle built from `k-compose/editor/`, which includes
+  the `@codemirror/*` and `@lezer/*` packages and their small helpers (`style-mod`, `w3c-keyname`,
+  `crelt`, `@marijn/find-cluster-break`), all MIT by Marijn Haverbeke and others.
+- Full text: [`licenses/LICENSE-CodeMirror.txt`](licenses/LICENSE-CodeMirror.txt)

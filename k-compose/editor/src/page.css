@@ -1,0 +1,47 @@
+:root { color-scheme: dark; --bg: #15171c; --surface: #1f2229; --card: #262a33; --line: #3a3d46; --text: #e8e8ea; --muted: #9a9ca3; --accent: #6ea8fe;
+  --accent-soft: rgba(110,168,254,.28); --accent-faint: rgba(110,168,254,.12); --danger: #ffb4ab; --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, "Noto Sans Mono CJK TC", monospace; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; font: 15px/1.5 system-ui, "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif; }
+body { display: flex; flex-direction: column; }
+#head { display: flex; align-items: center; height: 30px; flex: none; padding: 0 6px 0 10px; gap: 6px; user-select: none; -webkit-user-select: none; cursor: move; background: #23262e; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+#to { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+#hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#head select { -webkit-appearance: none; appearance: none; text-overflow: ellipsis; max-width: 120px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 5px; font: inherit; padding: 1px 8px; }
+#head select:empty { display: none; }
+#ctx { display: flex; align-items: center; gap: 3px; white-space: nowrap; cursor: pointer; }
+#ctx input { margin: 0; }
+button { background: none; border: 0; color: var(--muted); font: inherit; cursor: pointer; border-radius: 5px; padding: 2px 8px; white-space: nowrap; }
+button:hover { background: #2a2d35; color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+#edit { flex: 1; min-height: 0; margin: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); overflow: hidden; }
+#edit:focus-within { border-color: var(--accent); }
+#error { display: none; flex: none; max-height: 30%; overflow: auto; margin: 0 8px 8px; padding: 4px 8px; border-radius: 4px; background: #4a1f1f; color: var(--danger); font-size: 12px; word-break: break-word; }
+#review { display: none; flex: 0 1 auto; max-height: 60%; min-height: 70px; flex-direction: column; margin: 0 8px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--card); }
+#rhead { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#rtitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#apply { background: #2f5da8; color: #fff; }
+#diff { overflow: auto; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+#diff del { color: #e79a92; background: rgba(226,114,91,.16); }
+#diff ins { color: #a5dfa9; background: rgba(63,185,80,.18); text-decoration: none; }
+.pop { position: fixed; z-index: 50; background: var(--card); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.4); padding: 4px; font-size: 13px; max-height: calc(100vh - 16px); overflow: auto; }
+.pop .item { padding: 4px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.pop .item:hover, .pop .item.on { background: var(--accent-faint); }
+.dialog { width: min(420px, calc(100vw - 24px)); padding: 10px; }
+.dialog label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.dialog input { display: block; width: 100%; margin-top: 2px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: 14px/1.5 inherit; padding: 4px 8px; outline: 0; }
+.dialog input:focus { border-color: var(--accent); }
+.dialog .row { display: flex; justify-content: flex-end; gap: 6px; }
+.hints { max-height: 110px; overflow: auto; margin-bottom: 6px; }
+.tbl { display: flow-root; padding: 4px 0; font-size: 13px; }
+.tbl .scroll { overflow-x: auto; }
+.tbl table { border-collapse: collapse; }
+.tbl th, .tbl td { border: 1px solid var(--line); padding: 0; min-width: 80px; vertical-align: top; }
+.tbl th { background: var(--card); }
+.tbl th.x, .tbl td.x { border: 0; background: none; min-width: 0; width: 1px; white-space: nowrap; vertical-align: middle; }
+.tbl textarea { display: block; width: 100%; min-width: 80px; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: inherit; font: inherit; padding: 3px 6px; field-sizing: content; }
+.tbl th textarea { font-weight: 600; }
+.tbl textarea:focus { background: var(--accent-faint); }
+.tbl .tools { display: flex; justify-content: space-between; }
+.tbl button { font-size: 11px; padding: 0 5px; }
+.tbl textarea.raw { width: 100%; min-height: 90px; white-space: pre; overflow: auto; font-family: var(--mono); border: 1px solid var(--line); border-radius: 4px; }
+.tbl .bad { color: var(--danger); font-size: 12px; }

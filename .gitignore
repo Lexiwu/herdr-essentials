@@ -9,3 +9,6 @@ shots/
 
 # /discuss 的對話紀錄(porthole)只留本機,不進 git(repo 是公開的)
 doc/chat/
+
+# k-compose 的頁面原始碼:打包好的 mods/k-compose/page.js 進 git,相依套件不進
+k-compose/editor/node_modules/
