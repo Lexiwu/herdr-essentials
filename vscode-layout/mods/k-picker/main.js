@@ -1,5 +1,7 @@
 // k-picker (herdr-essentials): the shipped picker, and the filter also finds a tab by a terminal's
 // address in it (`t10t`, `laptop/t1g`, or `<this machine>/t10t`); a row found that way shows the address.
+// A tab whose terminal got a name from another mod (shared "k-agents.rows", as in the sidebar) shows
+// that name and its tag, and is found by them too.
 //
 // Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
 // something that needs you come first, quiet spaces (no agent running)
@@ -10,6 +12,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { byAddress } from "./address.js";
+import { givenRows, matches } from "./given.js";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
 
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -71,6 +74,7 @@ export default class Picker extends View {
   rows() {
     const f = this.filter.toLowerCase();
     const all = agents();
+    const named = shared("k-agents.rows");
     const live = terminals().filter((x) => x.state === "live");
     const teamOf = (addrs) => {
       let n = 0;
@@ -83,10 +87,12 @@ export default class Picker extends View {
         .map((ctx) => {
           const mine = all.filter((a) => a.tab === ctx.id);
           const addrs = [...new Set([...mine.map((a) => a.address), ...live.filter((x) => x.labels?.["herdr.tab"] === ctx.id).map((x) => x.address)])];
-          return { w, ctx, mine, addrs, team: teamOf(mine.map((a) => a.address)) };
+          return { w, ctx, mine, addrs, team: teamOf(mine.map((a) => a.address)), given: givenRows(named, addrs) };
         })
         .map((c) => ({ ...c, hit: f ? c.addrs.find((a) => byAddress(a, f)) ?? null : null }))
-        .filter((c) => !f || c.hit || [w.name, c.ctx.name, ...c.mine.map((a) => a.program?.name ?? "")].join(" ").toLowerCase().includes(f));
+        .filter((c) => !f || c.hit || matches([w.name, c.ctx.name, ...c.mine.map((a) => a.program?.name), ...c.given.flatMap((g) => [g.name, g.tag])], f))
+        // Several named terminals in one tab: the one that was typed, else the first.
+        .map((c) => ({ ...c, title: (f && c.given.find((g) => matches([g.name, g.tag], f))) || c.given[0] || null }));
       return { w, ctxs };
     });
     const busy = groups.filter((p) => p.w.status && p.ctxs.length);
@@ -210,6 +216,7 @@ export default class Picker extends View {
           .child(label);
       }
       const who = r.mine.map((a) => a.program?.name ?? "agent").join(" · ");
+      const tagColor = t[r.title?.color] ?? t.dim;
       const here = r.w.active && r.ctx.active;
       return h_flex()
         .id(`pk-${r.ctx.id}`)
@@ -224,7 +231,8 @@ export default class Picker extends View {
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))
-        .child(div().flex_1().truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.ctx.name))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.title?.name ?? r.ctx.name))
+        .when(Boolean(r.title?.tag), (el) => el.child(div().flex_none().px(5).h(17).rounded(5).bg(tagColor + "26").text_size(10).font_semibold().text_color(tagColor).flex().items_center().child(r.title?.tag ?? "")))
         .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
         .when(Boolean(r.hit), (el) => el.child(div().text_size(11).text_color(t.accent).child(r.hit)))
