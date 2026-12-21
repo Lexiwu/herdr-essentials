@@ -4,7 +4,8 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; font: 15px/1.5 system-ui, "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif; }
 body { display: flex; flex-direction: column; }
 #head { display: flex; align-items: center; height: 30px; flex: none; padding: 0 6px 0 10px; gap: 6px; user-select: none; -webkit-user-select: none; cursor: move; background: #23262e; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-#to { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+#to { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; cursor: pointer; border-radius: 4px; padding: 0 3px; }
+#to:hover { background: var(--hover, rgba(127,127,127,.18)); text-decoration: underline; }
 #hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #head select { -webkit-appearance: none; appearance: none; text-overflow: ellipsis; max-width: 120px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 5px; font: inherit; padding: 1px 8px; }
 #head select:empty { display: none; }

@@ -6,10 +6,13 @@
 // the terminal's own Claude Code session. Text already typed in Claude Code's input comes along on Alt+W.
 // A mod can't see the keys going to a terminal, so typing alone can't open it: the key does. It runs
 // from a 1 px block in the layout (install.sh puts one in k-main).
+// One window per terminal (Alt+W in another terminal opens another one); its top line names the tab
+// (the name another mod gave it in shared "k-agents.rows", as in the sidebar, else the tab's own) and a
+// click on it goes there.
 // The window is a k-float one (float.js, a copy of k-float/mods/k-float/float.js); its page is built from
 // k-compose/editor.
 import { View, div } from "gpui-kit";
-import { focused, spaces, hc, exec, window, nextCommand, run, checking, appHome } from "herdr";
+import { focused, spaces, panes, shared, hc, exec, window, nextCommand, run, checking, appHome } from "herdr";
 import * as fs from "fs/promises";
 import { float } from "./float.js";
 import { PAGE } from "./page.js";
@@ -17,25 +20,30 @@ import { inputText, backspaces, otherChosen } from "./screen.js";
 import { SCRIPT, MAX_ARG, CLAUDE, encodeJob, polishPrompt, cleanAnswer, ownModels } from "./remote.js";
 import { saveImage } from "./image.js";
 
-const ID = "k-compose";
+const OLD = "k-compose"; // the one window of before: closed when the mod starts (drafts are kept anyway)
+// A terminal's window ("back/t6n" → "k-compose.back_t6n").
+const idOf = (terminal) => `k-compose.${terminal.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);
 const SIZE = { width: 720, height: 320 };
 // What the page loads when there is a diagram (k-float 0.5.0): built from k-compose/editor too.
 const files = () => `${appHome().replace(/[\\/]+$/, "")}/mods/k-compose/diagrams`;
 
 const S = {
   reader: null, // the init whose loop reads the keys
-  target: null, // the terminal the window writes to
+  cx: null, listening: new Set(), // that init's, and the windows it listens to
   n: 0, // bumped when the page is to show new data (a new target / text)
   at: {}, // terminal -> { machine, cwd }, from when the window was opened for it
   models: {}, // machine ("" is this one) -> { at, list }
   replies: [], // the last answers to the page's questions (ask.js)
-  mark: undefined, // last window event handled: several copies of the mod read the same events
+  marks: undefined, // window id -> last event handled: several copies of the mod read the same events
 };
 
 const keep = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); } catch {} };
 const kept = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name) ?? "null") ?? fallback; } catch { return fallback; } };
 const drafts = () => kept("drafts", {}); // terminal -> text not sent yet
 const setDraft = (terminal, text) => { const d = drafts(); if (text) d[terminal] = text; else delete d[terminal]; keep("drafts", d); };
+// Where and how big a window was before it grew for a drawing (size()), by window id.
+const smallOf = (id) => kept("small", {})?.[id] ?? null;
+const setSmall = (id, v) => { const all = kept("small", {}); if (typeof all !== "object" || Array.isArray(all)) return keep("small", v ? { [id]: v } : {}); if (v) all[id] = v; else delete all[id]; keep("small", all); };
 
 // What happened last, for a look from outside (the app's console isn't visible on every machine):
 // <App home>/data/k-compose/last.json, the last 20 steps.
@@ -53,9 +61,9 @@ async function note(what, detail) {
 // What the window shows, changed one after another: each change reads the file and writes it back.
 let line = Promise.resolve();
 const show = (patch, terminal) => (line = line.then(async () => {
-  const now = await float.get(ID);
-  if (now?.html !== PAGE || now.data?.terminal !== terminal) return; // closed, or for another terminal by now
-  await float.update(ID, { data: { ...now.data, ...patch } });
+  const id = idOf(terminal), now = await float.get(id);
+  if (now?.html !== PAGE || now.data?.terminal !== terminal) return; // closed
+  await float.update(id, { data: { ...now.data, ...patch } });
 }).catch((e) => note("show failed", String(e?.message ?? e))));
 const ai = () => ({ model: null, session: true, ...kept("ai", {}) });
 
@@ -132,20 +140,20 @@ async function d2(terminal, m) {
 // The window for drawing: most of its screen, and back to where and how big it was.
 async function size(terminal, m) {
   // Kept, not only in memory: the mod may be loaded again (a layout switch) while the window is big.
-  const was = kept("small", null);
+  const id = idOf(terminal), was = smallOf(id);
   if (!m.big) {
-    keep("small", null);
-    if (was) await float.update(ID, was);
+    setSmall(id, null);
+    if (was) await float.update(id, was);
     return;
   }
-  const spec = await float.get(ID);
+  const spec = await float.get(id);
   if (spec?.html !== PAGE || spec.data?.terminal !== terminal) return;
   const s = m.screen ?? {}, n = (v) => Number.isFinite(v);
   if (was || ![s.x, s.y, s.width, s.height].every(n) || !n(spec.x) || !n(spec.y)) return;
-  keep("small", place(spec));
+  setSmall(id, place(spec));
   const width = Math.max(spec.width, Math.min(1200, s.width - 40)), height = Math.max(spec.height, Math.min(800, s.height - 60));
   const into = (v, from, room) => Math.max(from, Math.min(v, from + Math.max(0, room)));
-  await float.update(ID, { width, height, x: into(spec.x, s.x, s.width - width), y: into(spec.y, s.y, s.height - height) });
+  await float.update(id, { width, height, x: into(spec.x, s.x, s.width - width), y: into(spec.y, s.y, s.height - height) });
 }
 
 const ASKS = {
@@ -176,29 +184,64 @@ const place = (spec) => {
   return out;
 };
 
+// What the window's top line says: the name the sidebar shows for the terminal's tab.
+function label(terminal, tab) {
+  const given = shared("k-agents.rows")?.[terminal]?.name;
+  if (typeof given === "string" && given.trim()) return given.trim();
+  tab ??= panes().find((p) => p.terminal === terminal)?.tab;
+  const t = spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === tab);
+  return t?.named ? t.name : null;
+}
+const about = (terminal, agent, cwd) => [terminal, agent !== terminal && agent, cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() : null].filter(Boolean).join(" · ");
+
+// The windows open now (one per terminal), with their specs.
+async function windows() {
+  let names = [];
+  try { names = await fs.readdir(`${appHome().replace(/[\\/]+$/, "")}/data/k-float/windows`); } catch {}
+  const out = [];
+  for (const n of names) {
+    const id = n.replace(/\.json$/, "");
+    if (id !== n && id.startsWith("k-compose.")) { const spec = await float.get(id); if (spec) out.push({ id, spec }); }
+  }
+  return out;
+}
+function listen(id) {
+  if (!S.cx || S.listening.has(id)) return;
+  S.listening.add(id);
+  float.listen(S.cx, id, (e, cx) => event(id, e, cx));
+}
+// A new window goes where the last one was moved to, a little lower and to the right of any there.
+async function spot() {
+  const at = place(kept("place", {}));
+  if (!("x" in at)) return at;
+  const taken = new Set((await windows()).map(({ spec }) => `${spec.x},${spec.y}`));
+  for (let i = 0; i < 12 && taken.has(`${at.x},${at.y}`); i++) { at.x += 28; at.y += 28; }
+  return at;
+}
+
 // Alt+W: the window, for the terminal that has the keyboard now.
 async function open() {
   const f = focused();
   await note("open", { focused: f ? { terminal: f.terminal, pane: f.pane, agent: f.agent, cwd: f.cwd } : null });
   if (!f?.terminal) { await note("no terminal has the keyboard: nothing opened"); return; }
-  const now = await float.get(ID);
+  const id = idOf(f.terminal), now = await float.get(id);
   // Already open for this terminal (Alt+W held down repeats, or pressed again): just the keyboard back
   // in it. Reading the screen again would find the same text (the Backspaces not shown yet) and add it twice.
-  if (now?.html === PAGE && S.target === f.terminal) {
-    await float.update(ID, { focus: true, minimized: false });
+  if (now?.html === PAGE) {
+    await float.update(id, { focus: true, minimized: false });
     await note("already open: focused");
     return;
   }
-  S.target = f.terminal;
   S.at[f.terminal] = { machine: spaces().find((s) => s.id === f.space)?.machine ?? null, cwd: f.cwd };
-  const name = [f.agent, f.cwd ? f.cwd.split(/[\\/]/).filter(Boolean).pop() : null].filter(Boolean).join(" · ") || f.terminal;
+  const tip = about(f.terminal, f.agent, f.cwd);
+  const name = label(f.terminal, f.tab) ?? tip;
   // The window first (reading a remote terminal takes most of a second: no window meanwhile made people
   // press again and again), saying it is reading; what was typed in Claude Code's input comes after.
   const draft = drafts()[f.terminal] ?? "";
-  const data = { n: ++S.n, terminal: f.terminal, name, text: draft, error: null, loading: true, models: S.models[S.at[f.terminal].machine ?? ""]?.list ?? null, ai: ai(), replies: [] };
-  if (now?.html === PAGE) await float.update(ID, { files: files(), data, focus: true, minimized: false });
-  else await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), ...(now ? kept("small", null) ?? place(now) : {}), frame: false, focus: true, html: PAGE, files: files(), data });
-  if (now?.html !== PAGE) keep("small", null); // a new page has no drawing open
+  const data = { n: ++S.n, terminal: f.terminal, name, tip, text: draft, error: null, loading: true, models: S.models[S.at[f.terminal].machine ?? ""]?.list ?? null, ai: ai(), replies: [] };
+  listen(id);
+  await float.open({ id, title: "Compose", ...SIZE, ...(now ? smallOf(id) ?? place(now) : await spot()), frame: false, focus: true, html: PAGE, files: files(), data });
+  setSmall(id, null); // a new page has no drawing open
   await note("window asked for", { terminal: f.terminal });
   models(f.terminal).then((list) => show({ models: list }, f.terminal), (e) => note("models failed", String(e?.message ?? e)));
   // What was already typed comes along (the page adds it to what is in the window) and leaves the terminal.
@@ -237,8 +280,8 @@ async function pull(terminal) {
 }
 
 async function back(terminal) {
-  await float.close(ID);
-  keep("small", null);
+  await float.close(idOf(terminal));
+  setSmall(idOf(terminal), null);
   try { run("pane.focus", { terminal }); } catch {}
 }
 
@@ -269,8 +312,9 @@ async function send(terminal, text, copied) {
   }
   if (!why && r.code === 0) { setDraft(terminal, ""); await note("sent"); return; }
   await note("not sent", { code: r.code, why, out: (r.stderr || r.stdout || "").slice(0, 300) });
-  const data = { n: ++S.n, terminal, name: terminal, text, models: S.models[S.at[terminal]?.machine ?? ""]?.list ?? null, ai: ai(), replies: [], error: why ?? `沒送出:${(r.stderr || r.stdout || "").trim() || "hc " + r.code}` };
-  await float.open({ id: ID, title: "Compose", ...SIZE, ...place(kept("place", {})), frame: false, focus: true, html: PAGE, files: files(), data });
+  const data = { n: ++S.n, terminal, name: label(terminal) ?? terminal, tip: terminal, text, models: S.models[S.at[terminal]?.machine ?? ""]?.list ?? null, ai: ai(), replies: [], error: why ?? `沒送出:${(r.stderr || r.stdout || "").trim() || "hc " + r.code}` };
+  listen(idOf(terminal));
+  await float.open({ id: idOf(terminal), title: "Compose", ...SIZE, ...(await spot()), frame: false, focus: true, html: PAGE, files: files(), data });
 }
 
 // Esc: the text goes back into the terminal's input, not sent (the page put it on the clipboard: there is
@@ -283,10 +327,11 @@ async function away(terminal, text, copied) {
   catch (e) { setDraft(terminal, text); await note("away: paste failed, kept", String(e?.message ?? e)); }
 }
 
-async function event(e, cx) {
-  if (S.mark === undefined) S.mark = kept("mark", null);
-  if (S.mark && (e.t < S.mark.t || (e.t === S.mark.t && e.seq <= S.mark.seq))) return;
-  S.mark = { t: e.t, seq: e.seq }; keep("mark", S.mark);
+async function event(id, e, cx) {
+  S.marks ??= kept("marks", {});
+  const mark = S.marks[id];
+  if (mark && (e.t < mark.t || (e.t === mark.t && e.seq <= mark.seq))) return;
+  S.marks[id] = { t: e.t, seq: e.seq }; keep("marks", S.marks);
   const m = e.data ?? {};
   if (e.type === "message") {
     const terminal = typeof m.terminal === "string" ? m.terminal : null;
@@ -294,21 +339,24 @@ async function event(e, cx) {
     if (m.op === "draft" && typeof m.text === "string") setDraft(terminal, m.text);
     else if (m.op === "ai") keep("ai", { model: typeof m.model === "string" ? m.model : null, session: m.session !== false });
     else if (m.op === "size") await size(terminal, m);
+    else if (m.op === "goto") { try { run("pane.focus", { terminal }); } catch (err) { await note("goto failed", String(err?.message ?? err)); } }
     else if (m.op === "link" && typeof m.url === "string") await openLink(m.url);
     // Not waited for: what is typed and sent meanwhile comes through here too.
     else if (Object.hasOwn(ASKS, m.op) && typeof m.id === "string") cx.spawn(async () => answer(terminal, m));
     else if (m.op === "away") await away(terminal, typeof m.text === "string" ? m.text : "", m.copied === true);
     else if (m.op === "send" && typeof m.text === "string" && m.text.trim()) await send(terminal, m.text.replace(/\s+$/, ""), m.copied === true);
   } else if (e.type === "moved" || e.type === "resized") {
-    const spec = await float.get(ID);
-    if (spec?.html === PAGE && !kept("small", null)) keep("place", { ...place(kept("place", {})), ...place(spec) });
+    const spec = await float.get(id);
+    if (spec?.html === PAGE && !smallOf(id)) keep("place", { ...place(kept("place", {})), ...place(spec) });
   }
 }
 
 export default class Compose extends View {
   init(_props, cx) {
     if (checking()) return;
-    float.listen(cx, ID, (e, cx) => event(e, cx));
+    S.cx = cx; S.listening = new Set();
+    float.close(OLD);
+    windows().then((open) => open.forEach(({ id }) => listen(id)));
     // One key reader: the latest init's. A layout switch reloads the mod and drops the old reader's loop
     // while this module's state stays (a "started" flag here left Alt+W dead after a switch); an older
     // reader still alive hands over after one more key.
