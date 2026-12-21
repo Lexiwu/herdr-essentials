@@ -438,11 +438,14 @@ export default class Agents extends View {
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
       // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
+      // Without a space header above (priority, pinned) the row leads with its tab's title
+      // and names its space after it, dimmed ("tab · space"); a tab with nothing telling
+      // (an automatic number) reads as the space alone.
       // A row another mod named reads as that name alone.
       const named = labels.get(a.address) === extra(a)?.name?.trim?.();
       const full = (byPriority || isPinned) && !named;
-      const name = named ? label(a) : full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const after = full && more ? a.space_name : null;
+      const name = named ? label(a) : full ? more || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -471,8 +474,8 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
+          .child(div().min_w(0).max_w(after ? 150 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+          .when(Boolean(after), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${after}`))))
         .when(typeof extra(a)?.tag === "string" && Boolean(extra(a).tag), el => {
           const c = t[extra(a).color] ?? t.dim;
           return el.child(div().flex_none().px(5).h(17).rounded(5).bg(c + "26").text_size(10).font_semibold().text_color(c).flex().items_center().child(extra(a).tag));
