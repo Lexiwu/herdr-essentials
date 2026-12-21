@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **k-spaces**：Spaces 列表展開後的 tab 名稱改成跟上方 tab 列（k-tabs）一樣：沒有人取過名的 agent tab 顯示 session 標題，不再只寫「Claude Code」；自己取的名字照舊。沒有程式在跑的 terminal 統一寫「Terminal」。邏輯是 k-tabs `label()` 的複本（mod 只能 import 自己資料夾的檔），`tests/k-spaces-label.test.js` 檢查兩份一致。（`vscode-layout/mods/k-spaces/main.js`）
+- **k-spaces**：Spaces 列表的 tab 名稱前面加上**模型 icon**，跟 Agents 列表、pane 標頭同一套（Opus 寶石、Sonnet 羽毛、Haiku 葉子、Fable 書；Codex、GPT 等），底色深淺代表強度，滑鼠停在 icon 上看「模型 · 強度」。不知道模型的（一般 shell 等）顯示程式 icon。`model.js` 和 `m-*.svg` 是 k-agents 的複本，`tests/model.test.js` 檢查一致。
+
 ## 2026-12-21
 
 基於上游 `5ec52cb`（Merge branch 'k-compose-ai'）。

@@ -6,13 +6,45 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder. A machine's "+" lists its GitHub repos (repos.js).
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props } from "herdr";
+import { spaces, machines, panes, agents, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props } from "herdr";
 import RepoMenu from "./repos.js";
 import AgentMenu from "./agents.js";
 import KMenu, { hidden } from "./menu.js";
 import { AgentsInfo, ProjectInfo } from "./inspect.js";
+import { modelOf, effortLevel, modelTip } from "./model.js";
+
+// A tab's name, the same as the tab bar's (k-tabs label(); tests/k-spaces-label.test.js keeps the two alike):
+// a tab Herdr named (unnamed, or after its program) follows its agent's live title, the session's name;
+// a name the person gave stays.
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+function label(tab, lead) {
+  const prog = lead?.program?.name;
+  const base = tab.named ? tab.name : prog ?? "Terminal";
+  if (!lead?.program?.agent) return base;
+  const live = clean(lead.title);
+  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
+  return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
+// Before a tab's name: its agent's model icon on an effort tint, as k-agents and k-pane draw it
+// (a little smaller, for the 24px tab row), else its program's icon. model.js and m-*.svg are
+// copies of k-agents' (tests/model.test.js keeps them equal).
+function tabIcon(m, program, fg) {
+  if (!m?.icon) {
+    if (!program?.icon) return null;
+    return program.tint ? svg(program.icon).size(12).flex_none().text_color(fg) : image(program.icon).w(12).h(12).flex_none();
+  }
+  const c = m.color, e = m.effort, level = effortLevel(e);
+  return div().size(18).flex_none().flex().items_center().justify_center().rounded(5)
+    .when(level === 1, (el) => el.bg(c + "24"))
+    .when(level === 2, (el) => el.bg(c + "44"))
+    .when(level === 3, (el) => el.bg(c + (e === "max" ? "66" : "44")).border_1().border_color(e === "max" ? c : c + "99"))
+    .child(svg(m.icon).size(12).flex_none().text_color(c));
+}
 
 // k-spaces: a machine's "+" opens a menu of its GitHub repos (repos.js); this mod again, as a popup.
 // k-spaces: a space row's "+" opens a new-tab menu for that space: terminal or agent, YOLO or not (agents.js).
@@ -607,12 +639,13 @@ export default class Spaces extends View {
     if (!this.tabsOpen.has(w.id)) return this.row(r, t);
     const ps = this.once("panes", panes);
     // The same name and tag as its agent's row in k-agents: what another mod gave it in shared
-    // "k-agents.rows" (kirin-tide: "<card>-<title>" and the card's status), else the tab's own name.
+    // "k-agents.rows" (kirin-tide: "<card>-<title>" and the card's status), else the tab bar's name (label()).
     const given = shared("k-agents.rows");
     const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
     // Read agents() and panes() once per draw, not once per tab: they are live and slow to
     // build, and doing it per tab on a busy setup ran past the frame and got the view interrupted.
     const agentOf = given && typeof given === "object" ? new Map(this.once("agents", agents).map(x => [x.pane, x])) : null;
+    const byAddress = new Map(this.once("terminals", terminals).map(x => [x.address, x]));
     const byTab = new Map();
     for (const p of ps) { const l = byTab.get(p.tab); if (l) l.push(p); else byTab.set(p.tab, [p]); }
     const rowGiven = (pane) => {
@@ -625,9 +658,11 @@ export default class Spaces extends View {
       const mine = byTab.get(c.id) ?? [];
       const lead = mine.find(p => p.program?.agent) ?? mine[0];
       const extra = rowGiven(lead);
-      const name = text(extra?.name) ?? (c.named ? c.name : (lead?.program?.name ?? c.name));
+      const name = text(extra?.name) ?? (lead ? label(c, lead) : c.name);
       const tag = text(extra?.tag);
       const tagColor = t[extra?.color] ?? t.dim;
+      const model = lead?.terminal ? modelOf(byAddress.get(lead.terminal), "mods/k-spaces") : null;
+      const pic = tabIcon(model, lead?.program, t.dim);
       const shown = w.active && c.active;
       const marked = this.cursor === c.id;
       return h_flex().id(`tab-${c.id}`).h(24).flex_none().pl(55).pr(4).gap(6).items_center().rounded(6).text_size(12)
@@ -643,6 +678,8 @@ export default class Spaces extends View {
           if (!w.active) run("space.select", { id: w.id });
           run("tab.select", { id: c.id });
         })
+        .when(Boolean(pic), el => el.child(div().id(`tab-model-${c.id}`).flex_none().w(18).flex().justify_center()
+          .when(Boolean(model?.model), el => el.tooltip(modelTip(model))).child(pic)))
         .child(div().flex_1().min_w(0).truncate().when(c.settled, el => el.italic()).child(name))
         .when(Boolean(tag), el => el.child(div().id(`tab-tag-${c.id}`).flex_none().px(5).h(17).rounded(5).bg(tagColor + "26").text_size(10).font_semibold().text_color(tagColor).flex().items_center().child(tag)))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
