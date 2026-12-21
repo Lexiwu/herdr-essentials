@@ -97,6 +97,7 @@ window.addEventListener("keydown", (e) => {
     else { take(); away(); }
   }
 }, true);
+$("to").onclick = () => { if (terminal) float.send({ op: "goto", terminal }); };
 $("away").onclick = away; $("polish").onclick = start; $("apply").onclick = apply; $("discard").onclick = () => { stop(); view.focus(); };
 $("polish").onmousedown = (e) => e.preventDefault();
 const choose = () => float.send({ op: "ai", terminal, model: $("model").value, session: $("session").checked });
@@ -123,7 +124,7 @@ float.onData((d) => {
     if (terminal) { flush(); closeGui(); } // another terminal: what was open is written to the old one's draft
     n = d.n; terminal = d.terminal; setTerminal(terminal); sending = false; loading = false; added = false;
     closePop(); stop(); fail(d.error);
-    $("to").textContent = `→ ${d.name || d.terminal || ""}`; $("to").title = d.terminal || "";
+    $("to").textContent = `→ ${d.name || d.terminal || ""}`; $("to").title = `${d.tip || d.terminal || ""}\n點一下:在 Herdr 跳到這個 tab`;
     quiet = true; reset(d.text || ""); quiet = false;
     view.focus();
   }

@@ -6,7 +6,8 @@ This file is the brief: enough to build Compose from an empty folder. The files 
 
 ## What you see
 
-- A frameless k-float window (720 × 320 at first): a strip on top with `→ <agent · folder>`, the keys, the model, "接原對話" (use the conversation), ✨ (polish) and a ✕; the editor fills the rest.
+- One window per terminal: Alt+W in another terminal opens another one (a little lower and to the right if one is already there), Alt+W again where one is open brings it to the front. Each keeps its own draft.
+- A frameless k-float window (720 × 320 at first): a strip on top with `→ <tab>` (the name another mod gave the terminal in shared `k-agents.rows`, as the sidebar shows it, else the tab's name if someone named it, else `<address · agent · folder>`; hover for the address, click to go to the tab in Herdr), the keys, the model, "接原對話" (use the conversation), ✨ (polish) and a ✕; the editor fills the rest.
 - Ctrl+Enter (Cmd+Enter) sends; Enter is a new line; Alt+E (or Alt+P) polishes; Esc (or ✕) puts the text back into the terminal's input without sending it.
 - Drag the strip to move it, the edges to resize it: the place and size are remembered.
 - **Markdown** is shown as it will look, except on the lines the cursor is on: headings, bold, links, quotes, pictures, code blocks in colour. A table is a grid: type in the cells, add and remove rows and columns, click `—` / `L` / `C` / `R` for the alignment, or edit its source. What is sent is the Markdown text.
